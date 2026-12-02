@@ -11,7 +11,7 @@ FEEDS = [
     ("Smart Home", "https://www.dealnews.com/f1912/Smart-Home/?rss=1"),
 ]
 
-TIMEOUT = (5, 15)  # Connection timeout, then read timeout, in seconds.
+TIMEOUT = (5, 80)  # Connection timeout, then read timeout, in seconds.
 HEADERS = {"User-Agent": "MyProject-Learning-App/0.2"}
 
 
@@ -22,7 +22,7 @@ def clean_text(html_text):
         tag.decompose()
     return " ".join(soup.get_text(" ", strip=True).split())
 
-
+# see rss_deals.md file for detailed explanation of clean_deal_url.
 def clean_deal_url(raw_url):
     """Check the DealNews link and remove common tracking parameters."""
     parts = urlsplit(str(raw_url).strip())

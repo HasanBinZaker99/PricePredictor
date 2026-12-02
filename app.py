@@ -44,6 +44,82 @@ def load_live_deals():
         return f"Could not load live RSS entries: {error}",[]
 
 
+def scan_priced_deals(source):
+    """Return seven outputs: status, table, dropdown, state, and cleared selection outputs."""
+    try:
+        from scanner_agent import ScannerAgent
+
+        agent = ScannerAgent()
+        is_sample = source == "Sample deals (no API key)"
+        if not is_sample and source != "Live RSS + OpenAI":
+            raise ValueError("Choose Sample deals or Live RSS + OpenAI.")
+        selection = agent.sample_scan() if is_sample else agent.scan()
+        records = []
+        for deal in selection.deals:
+            original = agent.sources[deal.url]
+            records.append({
+                **deal.model_dump(),
+                "_sample": is_sample,
+                "_source_title": original["title"],
+                "_source_summary": original["summary"],
+            })
+        rows = [[d["product_description"], d["price"], d["price_evidence"], d["url"]] for d in records]
+        choices = [(f"{i}. ${d['price']:.2f} - {d['product_description'][:65]}", d["url"])
+                   for i, d in enumerate(records, 1)]
+        status = (f"Loaded {len(rows)} sample deals. These are not live offers." if is_sample else
+                  f"AI selected {len(rows)} products. Review the price evidence and source before comparing.")
+        if agent.warnings:
+            status += "\n" + "\n".join(agent.warnings)
+        return status, rows, gr.update(choices=choices, value=None), records, "", None, ""
+    except Exception as error:
+        return f"Scan could not finish: {error}", [], gr.update(choices=[], value=None), [], "", None, ""
+
+
+def find_selected_deal(selected_url, records):
+    for record in records or []:
+        if record.get("url") == selected_url:
+            return record
+    raise ValueError("Scan first, then select a deal from the dropdown.")
+
+
+def show_selected_deal(selected_url, records):
+    """Changing selection clears the previous estimate and comparison."""
+    if not selected_url:
+        return "", None, ""
+    try:
+        record = find_selected_deal(selected_url, records)
+        label = "SAMPLE DATA - not a live offer\n" if record["_sample"] else "AI-selected source entry\n"
+        details = (
+            f"{label}{record['product_description']}\nOffered price: ${record['price']:.2f} USD\n"
+            f"Price evidence: {record['price_evidence']}\n\n"
+            f"Original title: {record['_source_title']}\nOriginal RSS summary: {record['_source_summary']}\n"
+            f"Source: {record['url']}"
+        )
+        return details, None, ""
+    except ValueError as error:
+        return str(error), None, ""
+
+
+def estimate_scanned_deal(selected_url, records):
+    """Use the existing local RAG predictor; this button does not call OpenAI."""
+    try:
+        import math
+
+        record = find_selected_deal(selected_url, records)
+        estimate, _ = get_rag().estimate_price_locally(record["product_description"])
+        estimate = float(estimate)
+        if not math.isfinite(estimate) or estimate <= 0:
+            raise ValueError("The local predictor did not return a valid positive price.")
+        difference = estimate - record["price"]
+        prefix = "Sample comparison. " if record["_sample"] else ""
+        comparison = (
+            f"{prefix}Local model estimate: ${estimate:.2f}; offered price: ${record['price']:.2f}. "
+            f"Estimate minus offer: ${difference:.2f}. This compares against your RAG dataset."
+        )
+        return round(estimate, 2), comparison
+    except Exception as error:
+        return None, f"Could not estimate the selected deal: {error}"
+    
 def format_similar_products(products):
     lines = []
     for number, item in enumerate(products, start = 1):
@@ -70,10 +146,10 @@ def predict_price(description,mode):
     if mode not in ("RAG only (begineer)","RAG + Frontier LLM"):
         return "Please select a supported prediction mode.",""
     try:   
-        local_price, similar_products = get_rag.estimate_price_locally(description.strip())
+        local_price, similar_products = get_rag().estimate_price_locally(description.strip())
     except Exception as error:
         return f"Price prediction could not run: {error}",""    
-    #raise RuntimeError(local_price,similar_products)
+    #raise RuntimeError(local_price,similar_products)~
     retrieved_text = format_similar_products(similar_products)
     #raise RuntimeError(retrieved_text)
 # f means formatted string that allows you to insert variables inside text.
@@ -161,6 +237,41 @@ with gr.Blocks() as demo:
             inputs=[],
             outputs=[live_status, live_table],
         )
+    with gr.Tab("Day 3 - AI Scanner (70%)"):
+        gr.Markdown(
+            "## Scan products and compare a selected deal\n"
+            "Choose sample data to try the interface, or Live RSS + OpenAI to extract priced products. "
+            "Live scanning uses your API account. Local comparison uses your existing RAG predictor."
+        )
+        scanner_source = gr.Radio(
+            choices=["Sample deals (no API key)", "Live RSS + OpenAI"],
+            value="Sample deals (no API key)", label="Scanner source",
+        )
+        scan_button = gr.Button("Scan Priced Deals", variant="primary")
+        scan_status = gr.Textbox(label="Scanner status", lines=3, interactive=False)
+        scanned_table = gr.Dataframe(
+            headers=["Product description", "Offered price (USD)", "Price evidence", "Source URL"],
+            datatype=["str", "number", "str", "str"], value=[], interactive=False, wrap=True,
+        )
+        scanned_records = gr.State([])
+        selected = gr.Dropdown(choices=[], label="Select a deal", interactive=True)
+        selected_details = gr.Textbox(label="Selected deal and original source text", lines=9, interactive=False)
+        estimate_button = gr.Button("Estimate Selected Deal with Local RAG")
+        selected_estimate = gr.Number(value=None, label="Local model estimate (USD)", precision=2, interactive=False)
+        estimate_status = gr.Textbox(label="Comparison", lines=3, interactive=False)
+        scan_button.click(
+            fn=scan_priced_deals, inputs=[scanner_source],
+            outputs=[scan_status, scanned_table, selected, scanned_records,
+                     selected_details, selected_estimate, estimate_status],
+        )
+        selected.change(
+            fn=show_selected_deal, inputs=[selected, scanned_records],
+            outputs=[selected_details, selected_estimate, estimate_status],
+        )
+        estimate_button.click(
+            fn=estimate_scanned_deal, inputs=[selected, scanned_records],
+            outputs=[selected_estimate, estimate_status],
+        )
 
-
-demo.launch()
+if __name__ == "__main__":
+    demo.launch(share=False)

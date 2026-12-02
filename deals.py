@@ -1,6 +1,6 @@
 import math
 from urllib.parse import urlsplit
-
+# BaseModel description in topic1(basic_notes file)
 from pydantic import  BaseModel, Field, field_validator
 
 class Deal(BaseModel):
@@ -23,7 +23,6 @@ class Deal(BaseModel):
         if not math.isfinite(value) or value <= 0:
             raise ValueError("A deal price must be a finite number greater than zero.")
         return value
-
     @field_validator("url")
     @classmethod
     def check_url(cls,value):
@@ -31,4 +30,14 @@ class Deal(BaseModel):
         parts = urlsplit(value)
         if parts.scheme not in ("http","https") or not parts.hostname or parts.username or parts.password:
             raise ValueError("A deal needs an ordinary http or https link.")
-        return value
+        return value 
+# See Notes/deals.md (Topic 1) for a detailed explanation of ScannedDeal.
+class ScannedDeal(Deal):
+    price_evidence: str = Field(description="An exact short quote from the source containing the offered price")
+
+# See Notes/deals.md (Topic 2) for a detailed explanation of DealSelection.
+class DealSelection(BaseModel):
+    deals: list[ScannedDeal] = Field( 
+        max_length= 5,
+        description= "Up to five products with clear actual purchase prices"
+    )
