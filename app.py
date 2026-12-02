@@ -3,8 +3,8 @@ from pathlib import Path
 
 import gradio as gr
 from dotenv import load_dotenv
-from deals import Deal
-from sample_deals import SAMPLE_DEALS
+from models.deals import Deal
+from data.sample_deals import SAMPLE_DEALS
 
 # Read variables from .env if the file exists
 load_dotenv()
@@ -14,7 +14,7 @@ rag = None
 def get_rag():
     global rag
     if rag is None:
-        from rag_engine import RAGPricePredictor 
+        from services.rag_engine import RAGPricePredictor 
         rag = RAGPricePredictor()
 
     return rag
@@ -30,7 +30,7 @@ def load_sample_deals():
 
 def load_live_deals():
     try:
-        from rss_deals import fetch_rss_deals
+        from services.rss_deals import fetch_rss_deals
         deals, warnings = fetch_rss_deals()
         rows = [
             [deal["source"], deal["title"], deal["summary"],deal["url"]]
@@ -47,7 +47,7 @@ def load_live_deals():
 def scan_priced_deals(source):
     """Return seven outputs: status, table, dropdown, state, and cleared selection outputs."""
     try:
-        from scanner_agent import ScannerAgent
+        from agents.scanner_agent import ScannerAgent
 
         agent = ScannerAgent()
         is_sample = source == "Sample deals (no API key)"
@@ -162,7 +162,7 @@ def predict_price(description,mode):
         return result,retrieved_text
     if mode == "RAG + Frontier LLM":
         try:
-            from frontier_agent import predict_with_frontier_llm
+            from agents.frontier_agent import predict_with_frontier_llm
 
             frontier_price = predict_with_frontier_llm(description.strip(),similar_products)
           

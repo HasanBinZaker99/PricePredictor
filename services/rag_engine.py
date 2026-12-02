@@ -4,10 +4,10 @@ import chromadb
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
-from sample_products import SAMPLE_PRODUCTS
+from data.sample_products import SAMPLE_PRODUCTS
 
 # Description para1 in rag_engine.py notes file
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = str(BASE_DIR/ "products_vectorstore")
 COLLECTION_NAME = "products"
 ENCODER_MODEL = "sentence-transformers/all-MiniLM-l6-v2"

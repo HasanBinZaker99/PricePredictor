@@ -5,9 +5,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from deals import DealSelection
-from rss_deals import clean_deal_url, fetch_rss_deals
-from sample_deals import SAMPLE_DEALS
+from models.deals import DealSelection
+from services.rss_deals import clean_deal_url, fetch_rss_deals
+from data.sample_deals import SAMPLE_DEALS
 
 
 SYSTEM_PROMPT = """Select up to five physical products with a clear, explicit total purchase price in US dollars. Return fewer products, or an empty deals list, when appropriate.
@@ -27,7 +27,7 @@ class ScannerAgent:
     # see Notes/basic_Notes.md (Topic 4) for detailed explanation of get_client().
     def get_client(self):
         if self.client is None:
-            load_dotenv(Path(__file__).resolve().parent / ".env")
+            load_dotenv(Path(__file__).resolve().parent.parent / ".env")
             if not os.getenv("OPENAI_API_KEY","").strip():
                 raise RuntimeError("Add OPENAI_API_KEY to .env, or choose Sample deals to try the interface")
             from openai import OpenAI
