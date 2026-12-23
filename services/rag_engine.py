@@ -206,5 +206,18 @@ class RAGPricePredictor:
         weights = 1.0/ (distances + 0.05)
 
         estimated_price = float(np.average(prices,weights=weights))
+        for product, weight in zip(similar_products, weights):
+            print("Product:", product["description"])
+            print("Price:", product["price"])
+            print("Distance:", product["distance"])
+            print("Weight:", weight)
+            print("Price x Weight:", product["price"] * weight)
+            print("-------------------")
+
+        print("Prices:", prices)
+        print("Weights:", weights)
+        print("Total weights:", np.sum(weights))
+        print("Weighted sum:", np.sum(prices * weights))
+        print("Estimated price:", estimated_price)
 
         return round(estimated_price,2), similar_products

@@ -5,6 +5,7 @@ import gradio as gr
 from dotenv import load_dotenv
 from models.deals import Deal
 from data.sample_deals import SAMPLE_DEALS
+from agents.messaging_agent import MessagingAgent,NotificationError
 
 # Read variables from .env if the file exists
 load_dotenv()
@@ -43,6 +44,10 @@ def load_live_deals():
     except Exception as error:
         return f"Could not load live RSS entries: {error}",[]
 
+def reset_selection(details=""):
+    """Match selection_outputs in the AI Scanner tab, in the same order."""
+    # Details, visible estimate, comparison, saved estimate, notification status.
+    return details, None, "", None, ""
 
 def scan_priced_deals(source):
     """Return seven outputs: status, table, dropdown, state, and cleared selection outputs."""
@@ -70,9 +75,9 @@ def scan_priced_deals(source):
                   f"AI selected {len(rows)} products. Review the price evidence and source before comparing.")
         if agent.warnings:
             status += "\n" + "\n".join(agent.warnings)
-        return status, rows, gr.update(choices=choices, value=None), records, "", None, ""
+        return status, rows, gr.update(choices=choices, value=None), records, *reset_selection()
     except Exception as error:
-        return f"Scan could not finish: {error}", [], gr.update(choices=[], value=None), [], "", None, ""
+        return f"Scan could not finish: {error}", [], gr.update(choices=[], value=None), [], *reset_selection()
 
 
 def find_selected_deal(selected_url, records):
@@ -83,9 +88,9 @@ def find_selected_deal(selected_url, records):
 
 
 def show_selected_deal(selected_url, records):
-    """Changing selection clears the previous estimate and comparison."""
+    """Changing selection clears the previous estimate and notification status."""
     if not selected_url:
-        return "", None, ""
+        return reset_selection()
     try:
         record = find_selected_deal(selected_url, records)
         label = "SAMPLE DATA - not a live offer\n" if record["_sample"] else "AI-selected source entry\n"
@@ -95,9 +100,9 @@ def show_selected_deal(selected_url, records):
             f"Original title: {record['_source_title']}\nOriginal RSS summary: {record['_source_summary']}\n"
             f"Source: {record['url']}"
         )
-        return details, None, ""
+        return reset_selection(details)
     except ValueError as error:
-        return str(error), None, ""
+        return reset_selection(str(error))
 
 
 def estimate_scanned_deal(selected_url, records):
@@ -116,10 +121,37 @@ def estimate_scanned_deal(selected_url, records):
             f"{prefix}Local model estimate: ${estimate:.2f}; offered price: ${record['price']:.2f}. "
             f"Estimate minus offer: ${difference:.2f}. This compares against your RAG dataset."
         )
-        return round(estimate, 2), comparison
+        estimate = round(estimate,2)
+
+        return estimate, comparison, {"url" : selected_url,"estimate":estimate}
     except Exception as error:
-        return None, f"Could not estimate the selected deal: {error}"
-    
+        return None, f"Could not estimate the selected deal: {error}",None
+
+def send_test_notification():
+    try:
+        return MessagingAgent().push("Test notification from your price predictor app.")
+    except NotificationError as error:
+        return str(error)  
+
+def send_selected_deal(selected_url, records,saved_estimate):
+    try:
+        record = find_selected_deal(selected_url, records)
+        estimate = None
+        if saved_estimate and saved_estimate["url"] == record["url"]:
+            estimate = saved_estimate["estimate"]
+
+        return MessagingAgent().notify(
+            record["product_description"],
+            record["price"],
+            estimate,
+            record["url"],
+            sample=record["_sample"],
+        )
+    except (ValueError, NotificationError) as error:
+        return str(error)
+     
+
+
 def format_similar_products(products):
     lines = []
     for number, item in enumerate(products, start = 1):
@@ -184,7 +216,7 @@ with gr.Blocks() as demo:
         choices= [
             "RAG only (begineer)",
             "RAG + Frontier LLM",
-            "Begineer Ensemble"
+          
         ],
         value= "RAG only (begineer)",
         label="Prediction Mode"
@@ -237,7 +269,7 @@ with gr.Blocks() as demo:
             inputs=[],
             outputs=[live_status, live_table],
         )
-    with gr.Tab("Day 3 - AI Scanner (70%)"):
+    with gr.Tab("AI Scanner"):
         gr.Markdown(
             "## Scan products and compare a selected deal\n"
             "Choose sample data to try the interface, or Live RSS + OpenAI to extract priced products. "
@@ -252,6 +284,8 @@ with gr.Blocks() as demo:
         scanned_table = gr.Dataframe(
             headers=["Product description", "Offered price (USD)", "Price evidence", "Source URL"],
             datatype=["str", "number", "str", "str"], value=[], interactive=False, wrap=True,
+            column_widths=["40%", "15%", "23%", "22%"],
+
         )
         scanned_records = gr.State([])
         selected = gr.Dropdown(choices=[], label="Select a deal", interactive=True)
@@ -259,19 +293,46 @@ with gr.Blocks() as demo:
         estimate_button = gr.Button("Estimate Selected Deal with Local RAG")
         selected_estimate = gr.Number(value=None, label="Local model estimate (USD)", precision=2, interactive=False)
         estimate_status = gr.Textbox(label="Comparison", lines=3, interactive=False)
+        saved_estimate = gr.State(None)
+
+        gr.Markdown(
+            "### Phone notifications\n"
+            "Send a test or share the selected offer with your Pushover devices. "
+            "Estimate the deal first to include the comparison. "
+            "Sample offers are labeled as tests."
+        )
+        with gr.Row():
+            test_button = gr.Button("Send Test Notification")
+            notify_button = gr.Button("Send Selected Deal to Phone", variant="primary")
+        notification_status = gr.Textbox(label="Notification status", interactive=False)
+
+        # Each scan or selection clears both the saved estimate and the old status.
+        selection_outputs = [
+            selected_details, selected_estimate, estimate_status,
+            saved_estimate, notification_status,
+        ]
         scan_button.click(
             fn=scan_priced_deals, inputs=[scanner_source],
             outputs=[scan_status, scanned_table, selected, scanned_records,
-                     selected_details, selected_estimate, estimate_status],
+                     *selection_outputs],
         )
         selected.change(
             fn=show_selected_deal, inputs=[selected, scanned_records],
-            outputs=[selected_details, selected_estimate, estimate_status],
+            outputs=[*selection_outputs],
         )
         estimate_button.click(
             fn=estimate_scanned_deal, inputs=[selected, scanned_records],
-            outputs=[selected_estimate, estimate_status],
+            outputs=[selected_estimate, estimate_status,saved_estimate],
         )
+        test_button.click(
+            fn=send_test_notification, inputs=[], outputs=notification_status,
+            api_visibility="private",
+        )
+        notify_button.click(
+            fn=send_selected_deal, inputs=[selected, scanned_records, saved_estimate],
+            outputs=notification_status, api_visibility="private",
+        )
+
 
 if __name__ == "__main__":
     demo.launch(share=False)

@@ -43,7 +43,7 @@ class ScannerAgent:
 
         try:
             response = client.responses.parse(
-                model=os.getenv("SCANNER_MODEL", "gpt-5-mini"),
+                model=os.getenv("SCANNER_MODEL", "gpt-6.1-terra"),
                 input=[
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {
